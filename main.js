@@ -1782,7 +1782,7 @@ function advanceToMainGame() {
 	savedGameTime = game.time.now;
 	timeMarkerWaitForNextLevel = game.time.now + 500;
 
-	setTextCenter( gameStartingText, "INTRO COMPLETE!\n\nWATCH OUT FOR\nBLUE BOXES!\n\nPRESS SPACEBAR\nTO START LEVEL 2", true, true );
+	setTextCenter( gameStartingText, "INTRO COMPLETE!\n+100 SECONDS ADDED\nTO STAY ALIVE!\n\nWATCH OUT FOR\nBLUE BOXES!\n\nPRESS SPACEBAR\nTO START LEVEL 2", true, true );
 	gameStartingText.visible = true;
 }
 
@@ -1820,7 +1820,7 @@ function updateBlueReflectorCount() {
 		var nextBoxCount = targetCount;
 		setTextCenter(
 			gameStartingText,
-			"GETTING HARDER!\n\nADDING BLUE BOX #" + nextBoxCount + "\n(" + nextBoxCount + " OF " + boxReflectorArr.length + ")\n\nPRESS SPACEBAR\nTO CONTINUE",
+			"LEVEL COMPLETE!\n+100 SECONDS ADDED\nTO STAY ALIVE!\n\nADDING BLUE BOX #" + nextBoxCount + "\n(" + nextBoxCount + " OF " + boxReflectorArr.length + ")\n\nPRESS SPACEBAR\nTO CONTINUE",
 			true,
 			true
 		);
