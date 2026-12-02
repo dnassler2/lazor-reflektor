@@ -90,11 +90,13 @@ var currentLevel = 1;
 var level2StartScore = 0;
 var fiveBlueBoxesScore = null;
 var timeBombsUnlocked = false;
-var introLevelDuration = 240;
+var introLevelDuration = 100;
 var introScoreGoal = 100;
 var introPromptStage = 0;
 var introPromptStartTime = 0;
 var introPromptText = null;
+var lifeLostText = null;
+var lifeLostTween = null;
 var isTransitioningLevel = false;
 var waitingForNextLevelStart = false;
 var waitingForBlueBoxConfirm = false;
@@ -674,6 +676,11 @@ game_state.main.prototype = {
 		introPromptText = game.add.bitmapText(game.world.centerX, 45, "pressStart2P", "", 22);
 		introPromptText.align = "center";
 		introPromptText.visible = false;
+
+		lifeLostText = game.add.bitmapText(game.world.centerX, 25, "pressStart2P", "", 28);
+		lifeLostText.align = "center";
+		lifeLostText.tint = 0xFF4444;
+		lifeLostText.visible = false;
 		scoreText = game.add.bitmapText(game.world.width - 10, 50, "pressStart2P", "", 50);
 		//scoreText.anchor.setTo(1,0);
 		scoreText.align = "right";
@@ -1507,6 +1514,21 @@ function shooterDies() {
 	fadeOutAllTimeBombs();
 	shooter1.body.velocity.setTo(0, 0);
 	game.add.tween(shooter1).to({ alpha: 0 }, 2000, Phaser.Easing.Linear.None, true, 500);
+	if (lifeLostTween) {
+		lifeLostTween.stop();
+		lifeLostTween = null;
+	}
+	if (lifeLostText) {
+		var livesWord = totalHealthShooter === 1 ? "LIFE" : "LIVES";
+		setTextCenter(lifeLostText, "-1 LIFE! " + totalHealthShooter + " " + livesWord + " LEFT", true, false);
+		lifeLostText.y = 25;
+		lifeLostText.alpha = 1;
+		lifeLostText.visible = true;
+		lifeLostTween = game.add.tween(lifeLostText).to({ alpha: 0 }, 2500, Phaser.Easing.Linear.None, true);
+		lifeLostTween.onComplete.add(function () {
+			lifeLostText.visible = false;
+		});
+	}
 	if (totalHealthShooter > 0) {
 		// play sound of shooter dying (but not yet dead)
 		//audioShooterDies.play();
@@ -1524,6 +1546,7 @@ function gameLevelTimeout() {
 	gameOver = true;
 	shooterDead = true; // shooter is considered "dead" unless it is alive
 	if (introPromptText) introPromptText.visible = false;
+	if (lifeLostText) lifeLostText.visible = false;
 
 	removeAndKillAllTimeBombEvents();
 
