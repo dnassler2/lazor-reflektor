@@ -86,6 +86,24 @@ var timeMarkerCheckIfLaserFiredRecently = 0;
 var maxGameLevelTime = 99;
 var maxHealthShooter = 5;
 
+var currentLevel = 1;
+var level2StartScore = 0;
+var introLevelDuration = 240;
+var introScoreGoal = 100;
+var introPromptStage = 0;
+var introPromptText = null;
+var skipIntroButton = null;
+var isTransitioningLevel = false;
+var waitingForNextLevelStart = false;
+var waitingForBlueBoxConfirm = false;
+var timeMarkerWaitForNextLevel = 0;
+var introHasFired = false;
+var introHasReflected = false;
+
+function isIntroLevel() {
+	return currentLevel === 1;
+}
+
 var timerTextTween = null;
 var extraGameTimePerPrize = 1;
 var gameLevelTimer;
@@ -566,6 +584,11 @@ game_state.main.prototype = {
 		moveDownKey = game.input.keyboard.addKey(Phaser.Keyboard.S);
 
 		game.input.keyboard.addKey(Phaser.Keyboard.BACKWARD_SLASH).onDown.add( fullscreenKeyPressed );
+		game.input.keyboard.addKey(Phaser.Keyboard.ENTER).onDown.add( function () {
+			if ( isIntroLevel() && !gameOver && !isTransitioningLevel ) {
+				advanceToMainGame();
+			}
+		});
 
 		// for debugging only...
 		game.input.keyboard.addKey(Phaser.Keyboard.ZERO).onDown.add( 
@@ -649,6 +672,30 @@ game_state.main.prototype = {
     gameStartingText = game.add.bitmapText( game.world.centerX, game.world.centerY, "pressStart2P", "", 50 );
     //gameStartingText.anchor.setTo(0.5,0.5);
 		gameStartingText.align = "center";
+
+    introPromptText = game.add.bitmapText( game.world.centerX, 45, "pressStart2P", "", 22 );
+    introPromptText.align = "center";
+    introPromptText.visible = false;
+
+    var skipBtnBM = game.add.bitmapData(260, 44);
+    skipBtnBM.ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+    skipBtnBM.ctx.fillRect(0, 0, 260, 44);
+    skipBtnBM.ctx.strokeStyle = "#ffff00";
+    skipBtnBM.ctx.lineWidth = 3;
+    skipBtnBM.ctx.strokeRect(1.5, 1.5, 257, 41);
+    skipIntroButton = game.add.sprite(game.world.centerX, game.world.height - 45, skipBtnBM);
+    skipIntroButton.anchor.setTo(0.5, 0.5);
+    skipIntroButton.inputEnabled = true;
+    skipIntroButton.input.useHandCursor = true;
+    skipIntroButton.events.onInputDown.add( function () {
+        if ( isIntroLevel() && !gameOver && !isTransitioningLevel ) {
+            advanceToMainGame();
+        }
+    }, this );
+    var skipIntroLabel = game.add.text( 0, 0, "SKIP INTRO >>", { font: "bold 16px monospace", fill: "#ffff00", align: "center" } );
+    skipIntroLabel.anchor.setTo(0.5, 0.5);
+    skipIntroButton.addChild( skipIntroLabel );
+    skipIntroButton.visible = false;
     scoreText = game.add.bitmapText(game.world.width-10, 50, "pressStart2P", "", 50);
     //scoreText.anchor.setTo(1,0);
     scoreText.align = "right";
@@ -797,12 +844,17 @@ game_state.main.prototype = {
 			return;
 		}
 
-		if ( game.time.now > timeMarkerShuffleBlueReflectors ) {
-			updateObjectPositions( boxReflectorArr, true ); // all should move
-			timeMarkerShuffleBlueReflectors = game.time.now + Math.random()*5000 + 25000;
-		} else if ( game.time.now > timeMarkerMoveBlueSquares ) {
-			updateObjectPositions( boxReflectorArr );
-			timeMarkerMoveBlueSquares = game.time.now + Math.random()*5000 + 5000;
+		if ( !isIntroLevel() ) {
+			if ( game.time.now > timeMarkerShuffleBlueReflectors ) {
+				updateObjectPositions( boxReflectorArr, true ); // all should move
+				timeMarkerShuffleBlueReflectors = game.time.now + Math.random()*5000 + 25000;
+			} else if ( game.time.now > timeMarkerMoveBlueSquares ) {
+				var aliveBlueBoxes = boxReflectorArr.filter(function(b) { return b.alive; });
+				if ( aliveBlueBoxes.length > 0 ) {
+					updateObjectPositions( aliveBlueBoxes );
+				}
+				timeMarkerMoveBlueSquares = game.time.now + Math.random()*5000 + 5000;
+			}
 		}
 
 		if ( game.time.now > timeMarkerMovePrizes ) {
@@ -838,9 +890,13 @@ game_state.main.prototype = {
 			timeMarkerTweakTriangles = game.time.now + Math.random()*5000 + 2000;
 		}
 
-		if ( game.time.now > timeToLaunchTimeBomb ) {
+		if ( !isIntroLevel() && game.time.now > timeToLaunchTimeBomb ) {
 			launchTimeBomb();
 			timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
+		}
+
+		if ( isIntroLevel() && !gameOver && !isTransitioningLevel ) {
+			updateIntroPrompt();
 		}
 
 		if ( timeMarkerCheckIfLaserFiredRecently !== 0 && game.time.now > timeMarkerCheckIfLaserFiredRecently ) {
@@ -916,7 +972,10 @@ function updateGameLevelTimer() {
 	// console.log("timeBombAliveCount()="+timeBombAliveCount());
 
 	if ( gameLevelTimer <= 0 ) {
-		
+		if ( isIntroLevel() ) {
+			advanceToMainGame();
+			return;
+		}
 		// play sound (game over)
 		audioGameOver.play();
 
@@ -1064,6 +1123,21 @@ function fireButtonPressed() {
 	// we need to do a few checks to decide if we need to restart the game 
 	// or to shoot the laser.
 
+	if ( waitingForNextLevelStart ) {
+		if ( game.time.now > timeMarkerWaitForNextLevel ) {
+			startMainGameLevel();
+		}
+		return;
+	}
+	if ( waitingForBlueBoxConfirm ) {
+		if ( game.time.now > timeMarkerWaitForNextLevel ) {
+			confirmAddBlueBox();
+		}
+		return;
+	}
+	if ( isTransitioningLevel ) {
+		return;
+	}
 	if ( !gameOver && shooterDead ) {
 		console.log("fireButtonPressed: ignoring because the shooter is dead");
 		return;
@@ -1094,6 +1168,7 @@ function fireButtonPressed() {
 	laserPathId += 1;
 
 	laserFiring = true;
+	introHasFired = true;
 	timeMarkerCheckIfLaserFiredRecently = game.time.now + Math.random()*3000 + 5000;
 
 	// play sound!
@@ -1114,6 +1189,9 @@ function fireButtonPressed() {
 	// var theShootingAngle = shooter1.angle;
 	// game.physics.velocityFromAngle( theShootingAngle, 400, aBall.body.velocity);
 	var r = drawLaserFrom( x0, y0 );
+	if ( r && r.numLaserBounces > 0 ) {
+		introHasReflected = true;
+	}
 
 	if ( debug !== 0 ) console.log("\nfireButtonPressed: after drawLaserFrom\n\n\n");
 
@@ -1272,11 +1350,13 @@ function fireButtonPressed() {
 			game.add.tween(p.scale)
 				.to({x:2,y:2}, 100, Phaser.Easing.Linear.None, true, 0, 5, true);
 
-			// increase the game time for each prize hit
-			if ( p.prizeTimeOffset ) {
-				gameLevelTimer += p.prizeTimeOffset;
-			} else {
-				gameLevelTimer += extraGameTimePerPrize;
+			// increase the game time for each prize hit (in main game)
+			if ( !isIntroLevel() ) {
+				if ( p.prizeTimeOffset ) {
+					gameLevelTimer += p.prizeTimeOffset;
+				} else {
+					gameLevelTimer += extraGameTimePerPrize;
+				}
 			}
 
 			// if ( p.name === "redBox" && !allRedBoxesHit ) {
@@ -1337,6 +1417,12 @@ function fireButtonPressed() {
 	setTextRight( healthText, totalHealthShooter.toString() );
 	//scoreText.setText( totalPrizeHits.toString() );
 	setTextRight( scoreText, totalPrizeHits.toString() );
+
+	if ( isIntroLevel() && !isTransitioningLevel && totalPrizeHits >= introScoreGoal ) {
+		advanceToMainGame();
+	} else if ( !isIntroLevel() ) {
+		updateBlueReflectorCount();
+	}
 
 	stopLaserFiringTimerHandle = game.time.events.add(200, stopFiringLaserCallback, this);
 
@@ -1413,7 +1499,7 @@ function stopFiringLaserCallback( fireButtonWasReleased ) {
 
 	//resetObjectPositions( prizeArr );
 
-	if ( !gameOver && !shooterDead ) {
+	if ( !gameOver && !shooterDead && !waitingForBlueBoxConfirm && !waitingForNextLevelStart ) {
 		if ( debug !== 0 ) console.log("fireButtonReleased: saveShooterVelocityX="+saveShooterVelocityX);
 		if ( saveShooterVelocityX != null ) {
 			shooter1.body.velocity.setTo( saveShooterVelocityX, saveShooterVelocityY );
@@ -1445,6 +1531,8 @@ function shooterDies() {
 function gameLevelTimeout() {
 	gameOver = true;
 	shooterDead = true; // shooter is considered "dead" unless it is alive
+	if ( introPromptText ) introPromptText.visible = false;
+	if ( skipIntroButton ) skipIntroButton.visible = false;
 
 	removeAndKillAllTimeBombEvents();
 
@@ -1523,6 +1611,15 @@ function isShowingIntroInfo() {
 function restartGame() {
 
 	gameOver = false;
+	currentLevel = 1;
+	level2StartScore = 0;
+	isTransitioningLevel = false;
+	waitingForNextLevelStart = false;
+	waitingForBlueBoxConfirm = false;
+	timeMarkerWaitForNextLevel = 0;
+	introHasFired = false;
+	introHasReflected = false;
+	introPromptStage = 0;
 
 	timeMarkerShuffleAllReflectors = 0;
 	savedGameTime = 0;
@@ -1536,10 +1633,19 @@ function restartGame() {
 	//gameLevelTimerEvent = null;
 
 	scrambleAllObjects();
+	boxReflectorArr.forEach(function(b) {
+		b.kill();
+	});
 
 	introInfoGroup.visible = false;
 	gameOverlayTextGroup.visible = false;
 	gameplayObjectsGroup.visible = true;
+	if ( introPromptText ) {
+		introPromptText.visible = false;
+	}
+	if ( skipIntroButton ) {
+		skipIntroButton.visible = false;
+	}
 
 	finalScoreText.visible = false;
 	finalScoreText.y = -500;
@@ -1547,7 +1653,7 @@ function restartGame() {
 
 	totalHealthShooter = maxHealthShooter;
 	totalPrizeHits = 0;
-	gameLevelTimer = maxGameLevelTime;
+	gameLevelTimer = introLevelDuration;
 
 	// healthText.setText( totalHealthShooter.toString() );
 	// scoreText.setText( totalPrizeHits.toString() );
@@ -1562,16 +1668,16 @@ function restartGame() {
 
 	//gameStartingText.setText("GET READY!\n\n3");
 	game.time.events.add(Phaser.Timer.SECOND, function () {
-		setTextCenter( gameStartingText, "GET READY!\n\n3", true, true);
+		setTextCenter( gameStartingText, "LEVEL 1: INTRO\nGET READY!\n\n3", true, true);
 		gameStartingText.visible = true;
 	}, this);
 	game.time.events.add(Phaser.Timer.SECOND*2, function () {
 			//gameStartingText.setText("GET READY!\n\n2");
-			setTextCenter( gameStartingText, "GET READY!\n\n2", true, true);
+			setTextCenter( gameStartingText, "LEVEL 1: INTRO\nGET READY!\n\n2", true, true);
 	}, this);
 	game.time.events.add(Phaser.Timer.SECOND*3, function () {
 			//gameStartingText.setText("GET READY!\n\n1");
-			setTextCenter( gameStartingText, "GET READY!\n\n1", true, true);
+			setTextCenter( gameStartingText, "LEVEL 1: INTRO\nGET READY!\n\n1", true, true);
 	}, this);
 
 	// maybe put all of the below logic in timer to go after 3 seconds
@@ -1587,15 +1693,24 @@ function restartGame() {
 		// }
 		// gameLevelTimerEvent = game.time.events.loop(Phaser.Timer.SECOND, updateGameLevelTimer, this);
 
-		timeMarkerShuffleAllReflectors = game.time.now + 60000;
-		timeMarkerMoveBlueSquares = game.time.now + 1000;
-		timeMarkerShuffleBlueReflectors = game.time.now + Math.random()*5000 + 25000;
+		if ( introPromptText ) {
+			introPromptText.visible = true;
+			introPromptStage = 0;
+			updateIntroPrompt();
+		}
+		if ( skipIntroButton ) {
+			skipIntroButton.visible = true;
+		}
+
+		timeMarkerShuffleAllReflectors = 0;
+		timeMarkerMoveBlueSquares = 0;
+		timeMarkerShuffleBlueReflectors = 0;
 		timeMarkerMovePrizes = game.time.now + 2000;
-		timeMarkerMoveTimeBomb = game.time.now + 1000;
-		timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
+		timeMarkerMoveTimeBomb = 0;
+		timeToLaunchTimeBomb = 0;
 		timeMarkerTweakTriangles = game.time.now + 2000;
-		timeMarkerShowRedBoxes = game.time.now + timeToShowRedBoxesAfterGameStart();
-		timeMarkerCheckIfLaserFiredRecently = game.time.now + Math.random()*3000 + 3000;
+		timeMarkerShowRedBoxes = game.time.now + 10000;
+		timeMarkerCheckIfLaserFiredRecently = 0;
 		
 	}, this);
 
@@ -1633,6 +1748,153 @@ function restartLevel() {
 
 	resetGamePlayStats();
 
+}
+
+function updateIntroPrompt() {
+	if ( !introPromptText || !isIntroLevel() || gameOver || isTransitioningLevel ) return;
+
+	var nextStage = 1;
+	if ( introHasReflected || gameLevelTimer <= introLevelDuration - 15 ) {
+		nextStage = 3;
+	} else if ( introHasFired ) {
+		nextStage = 2;
+	}
+
+	if ( nextStage !== introPromptStage ) {
+		introPromptStage = nextStage;
+		var msg = "";
+		if ( nextStage === 1 ) {
+			msg = "MOVE WITH ARROWS/WASD\nPRESS SPACE TO FIRE LASER";
+		} else if ( nextStage === 2 ) {
+			msg = "LASERS BOUNCE OFF TRIANGLES\nDRAG OR CLICK TRIANGLES TO AIM";
+		} else {
+			msg = "HIT GREEN & BONUS BLOCKS FOR PTS\nGOAL: 100 PTS OR WAIT FOR LVL 2";
+		}
+		setTextCenter( introPromptText, msg, true, false );
+		introPromptText.y = 20;
+		introPromptText.visible = true;
+	}
+}
+
+function advanceToMainGame() {
+	if ( !isIntroLevel() || isTransitioningLevel || gameOver ) return;
+
+	isTransitioningLevel = true;
+	waitingForNextLevelStart = true;
+	currentLevel = 2;
+
+	if ( introPromptText ) {
+		introPromptText.visible = false;
+	}
+	if ( skipIntroButton ) {
+		skipIntroButton.visible = false;
+	}
+
+	stopFiringLaserCallback(true);
+	shooter1.body.velocity.setTo(0, 0);
+
+	savedGameTime = game.time.now;
+	timeMarkerWaitForNextLevel = game.time.now + 500;
+
+	setTextCenter( gameStartingText, "INTRO COMPLETE!\n\nWATCH OUT FOR\nBLUE BOXES!\n\nPRESS SPACEBAR\nTO START LEVEL 2", true, true );
+	gameStartingText.visible = true;
+}
+
+function spawnBlueReflectorBox() {
+	for (var i=0; i < boxReflectorArr.length; i++) {
+		var b = boxReflectorArr[i];
+		if ( !b.alive ) {
+			var point = findEmptyGridLocation();
+			b.reset( point.x, point.y );
+			b.frame = 0;
+			b.alpha = 0;
+			b.scale.setTo(0, 0);
+			game.add.tween(b).to({alpha:1}, 400, Phaser.Easing.Linear.None, true);
+			game.add.tween(b.scale).to({x:1,y:1}, 400, Phaser.Easing.Back.Out, true);
+			return true;
+		}
+	}
+	return false;
+}
+
+function updateBlueReflectorCount() {
+	if ( isIntroLevel() || gameOver || shooterDead || isTransitioningLevel || waitingForBlueBoxConfirm ) return;
+	var level2Points = Math.max(0, totalPrizeHits - level2StartScore);
+	var targetCount = Math.min(boxReflectorArr.length, 1 + Math.floor(level2Points / 100));
+	var aliveCount = 0;
+	boxReflectorArr.forEach(function(b) {
+		if ( b.alive ) aliveCount += 1;
+	});
+	if ( aliveCount < targetCount ) {
+		waitingForBlueBoxConfirm = true;
+		savedGameTime = game.time.now;
+		timeMarkerWaitForNextLevel = game.time.now + 500;
+		shooter1.body.velocity.setTo(0, 0);
+
+		var nextBoxCount = targetCount;
+		setTextCenter(
+			gameStartingText,
+			"GETTING HARDER!\n\nADDING BLUE BOX #" + nextBoxCount + "\n(" + nextBoxCount + " OF " + boxReflectorArr.length + ")\n\nPRESS SPACEBAR\nTO CONTINUE",
+			true,
+			true
+		);
+		gameStartingText.visible = true;
+	}
+}
+
+function confirmAddBlueBox() {
+	if ( !waitingForBlueBoxConfirm || gameOver ) return;
+
+	waitingForBlueBoxConfirm = false;
+	gameStartingText.visible = false;
+	audioGameStart.play();
+
+	var level2Points = Math.max(0, totalPrizeHits - level2StartScore);
+	var targetCount = Math.min(boxReflectorArr.length, 1 + Math.floor(level2Points / 100));
+	var aliveCount = 0;
+	boxReflectorArr.forEach(function(b) {
+		if ( b.alive ) aliveCount += 1;
+	});
+	while ( aliveCount < targetCount ) {
+		if ( !spawnBlueReflectorBox() ) break;
+		aliveCount += 1;
+	}
+
+	if ( saveShooterVelocityX != null ) {
+		shooter1.body.velocity.setTo( saveShooterVelocityX, saveShooterVelocityY );
+	} else {
+		shooter1.body.velocity.setTo( defShooterVelocity, 0 );
+	}
+
+	restoreTimeMarkers();
+	savedGameTime = 0;
+}
+
+function startMainGameLevel() {
+	if ( !waitingForNextLevelStart || gameOver ) return;
+
+	waitingForNextLevelStart = false;
+	gameStartingText.visible = false;
+	audioGameStart.play();
+
+	level2StartScore = totalPrizeHits;
+	boxReflectorArr.forEach(function(b) {
+		b.kill();
+	});
+	spawnBlueReflectorBox();
+
+	gameLevelTimer = maxGameLevelTime;
+	restartLevel();
+
+	timeMarkerShuffleAllReflectors = game.time.now + 60000;
+	timeMarkerMoveBlueSquares = game.time.now + 2000;
+	timeMarkerShuffleBlueReflectors = game.time.now + Math.random()*5000 + 25000;
+	timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
+	timeMarkerMoveTimeBomb = game.time.now + 1000;
+	timeMarkerCheckIfLaserFiredRecently = game.time.now + Math.random()*3000 + 3000;
+
+	savedGameTime = 0;
+	isTransitioningLevel = false;
 }
 
 function laserTimerEventCallback() {
@@ -3040,6 +3302,9 @@ function startupSequenceAllReflectors() {
 
 	savedGameTime = game.time.now;
 	allGridObjectsArr.forEach(function(b) {
+		if ( !b.alive ) {
+			return;
+		}
 		//b.alive = false;
 
 		b.alpha = 0;
