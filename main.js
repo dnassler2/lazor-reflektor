@@ -1753,7 +1753,7 @@ function updateIntroPrompt() {
 		introPromptStage = nextStage;
 		var msg = "";
 		if ( nextStage === 1 ) {
-			msg = "MOVE WITH ARROWS/WASD\nPRESS SPACE TO FIRE LASER";
+			msg = "PRESS Z KEY TO REVERSE DIRECTION\nPRESS SPACE TO FIRE LASER";
 		} else if ( nextStage === 2 ) {
 			msg = "LASERS BOUNCE OFF TRIANGLES\nDRAG OR CLICK TRIANGLES TO AIM";
 		} else {
