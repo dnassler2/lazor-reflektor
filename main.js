@@ -94,7 +94,6 @@ var introLevelDuration = 240;
 var introScoreGoal = 100;
 var introPromptStage = 0;
 var introPromptText = null;
-var skipIntroButton = null;
 var isTransitioningLevel = false;
 var waitingForNextLevelStart = false;
 var waitingForBlueBoxConfirm = false;
@@ -587,11 +586,6 @@ game_state.main.prototype = {
 
 		game.input.keyboard.addKey(Phaser.Keyboard.BACKWARD_SLASH).onDown.add( fullscreenKeyPressed );
 		game.input.keyboard.addKey(Phaser.Keyboard.Z).onDown.add( reverseShooterDirection );
-		game.input.keyboard.addKey(Phaser.Keyboard.ENTER).onDown.add( function () {
-			if ( isIntroLevel() && !gameOver && !isTransitioningLevel ) {
-				advanceToMainGame();
-			}
-		});
 
 		// for debugging only...
 		game.input.keyboard.addKey(Phaser.Keyboard.ZERO).onDown.add( 
@@ -679,26 +673,6 @@ game_state.main.prototype = {
     introPromptText = game.add.bitmapText( game.world.centerX, 45, "pressStart2P", "", 22 );
     introPromptText.align = "center";
     introPromptText.visible = false;
-
-    var skipBtnBM = game.add.bitmapData(260, 44);
-    skipBtnBM.ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
-    skipBtnBM.ctx.fillRect(0, 0, 260, 44);
-    skipBtnBM.ctx.strokeStyle = "#ffff00";
-    skipBtnBM.ctx.lineWidth = 3;
-    skipBtnBM.ctx.strokeRect(1.5, 1.5, 257, 41);
-    skipIntroButton = game.add.sprite(game.world.centerX, game.world.height - 45, skipBtnBM);
-    skipIntroButton.anchor.setTo(0.5, 0.5);
-    skipIntroButton.inputEnabled = true;
-    skipIntroButton.input.useHandCursor = true;
-    skipIntroButton.events.onInputDown.add( function () {
-        if ( isIntroLevel() && !gameOver && !isTransitioningLevel ) {
-            advanceToMainGame();
-        }
-    }, this );
-    var skipIntroLabel = game.add.text( 0, 0, "SKIP INTRO >>", { font: "bold 16px monospace", fill: "#ffff00", align: "center" } );
-    skipIntroLabel.anchor.setTo(0.5, 0.5);
-    skipIntroButton.addChild( skipIntroLabel );
-    skipIntroButton.visible = false;
     scoreText = game.add.bitmapText(game.world.width-10, 50, "pressStart2P", "", 50);
     //scoreText.anchor.setTo(1,0);
     scoreText.align = "right";
@@ -1552,7 +1526,6 @@ function gameLevelTimeout() {
 	gameOver = true;
 	shooterDead = true; // shooter is considered "dead" unless it is alive
 	if ( introPromptText ) introPromptText.visible = false;
-	if ( skipIntroButton ) skipIntroButton.visible = false;
 
 	removeAndKillAllTimeBombEvents();
 
@@ -1665,9 +1638,6 @@ function restartGame() {
 	if ( introPromptText ) {
 		introPromptText.visible = false;
 	}
-	if ( skipIntroButton ) {
-		skipIntroButton.visible = false;
-	}
 
 	finalScoreText.visible = false;
 	finalScoreText.y = -500;
@@ -1719,9 +1689,6 @@ function restartGame() {
 			introPromptText.visible = true;
 			introPromptStage = 0;
 			updateIntroPrompt();
-		}
-		if ( skipIntroButton ) {
-			skipIntroButton.visible = true;
 		}
 
 		timeMarkerShuffleAllReflectors = 0;
@@ -1808,9 +1775,6 @@ function advanceToMainGame() {
 	if ( introPromptText ) {
 		introPromptText.visible = false;
 	}
-	if ( skipIntroButton ) {
-		skipIntroButton.visible = false;
-	}
 
 	stopFiringLaserCallback(true);
 	shooter1.body.velocity.setTo(0, 0);
@@ -1884,7 +1848,10 @@ function confirmAddBlueBox() {
 	while ( aliveCount < targetCount ) {
 		if ( !spawnBlueReflectorBox() ) break;
 		aliveCount += 1;
+		gameLevelTimer += 100;
 	}
+	setTextRight( timerText, gameLevelTimer.toString() );
+	timerText.alpha = 1;
 	if ( aliveCount >= boxReflectorArr.length && fiveBlueBoxesScore === null ) {
 		fiveBlueBoxesScore = totalPrizeHits;
 	}
@@ -1914,7 +1881,7 @@ function startMainGameLevel() {
 	});
 	spawnBlueReflectorBox();
 
-	gameLevelTimer = maxGameLevelTime;
+	gameLevelTimer += 100;
 	restartLevel();
 
 	timeMarkerShuffleAllReflectors = game.time.now + 60000;
