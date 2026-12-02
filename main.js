@@ -88,6 +88,8 @@ var maxHealthShooter = 5;
 
 var currentLevel = 1;
 var level2StartScore = 0;
+var fiveBlueBoxesScore = null;
+var timeBombsUnlocked = false;
 var introLevelDuration = 240;
 var introScoreGoal = 100;
 var introPromptStage = 0;
@@ -890,7 +892,7 @@ game_state.main.prototype = {
 			timeMarkerTweakTriangles = game.time.now + Math.random()*5000 + 2000;
 		}
 
-		if ( !isIntroLevel() && game.time.now > timeToLaunchTimeBomb ) {
+		if ( !isIntroLevel() && timeBombsUnlocked && game.time.now > timeToLaunchTimeBomb ) {
 			launchTimeBomb();
 			timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
 		}
@@ -1613,6 +1615,8 @@ function restartGame() {
 	gameOver = false;
 	currentLevel = 1;
 	level2StartScore = 0;
+	fiveBlueBoxesScore = null;
+	timeBombsUnlocked = false;
 	isTransitioningLevel = false;
 	waitingForNextLevelStart = false;
 	waitingForBlueBoxConfirm = false;
@@ -1839,6 +1843,10 @@ function updateBlueReflectorCount() {
 			true
 		);
 		gameStartingText.visible = true;
+	} else if ( !timeBombsUnlocked && fiveBlueBoxesScore !== null && totalPrizeHits >= fiveBlueBoxesScore + 100 ) {
+		timeBombsUnlocked = true;
+		timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
+		showBonusInfo("WATCH OUT! TIME BOMBS!", 2000);
 	}
 }
 
@@ -1859,6 +1867,9 @@ function confirmAddBlueBox() {
 		if ( !spawnBlueReflectorBox() ) break;
 		aliveCount += 1;
 	}
+	if ( aliveCount >= boxReflectorArr.length && fiveBlueBoxesScore === null ) {
+		fiveBlueBoxesScore = totalPrizeHits;
+	}
 
 	if ( saveShooterVelocityX != null ) {
 		shooter1.body.velocity.setTo( saveShooterVelocityX, saveShooterVelocityY );
@@ -1878,6 +1889,8 @@ function startMainGameLevel() {
 	audioGameStart.play();
 
 	level2StartScore = totalPrizeHits;
+	fiveBlueBoxesScore = null;
+	timeBombsUnlocked = false;
 	boxReflectorArr.forEach(function(b) {
 		b.kill();
 	});
@@ -1889,7 +1902,7 @@ function startMainGameLevel() {
 	timeMarkerShuffleAllReflectors = game.time.now + 60000;
 	timeMarkerMoveBlueSquares = game.time.now + 2000;
 	timeMarkerShuffleBlueReflectors = game.time.now + Math.random()*5000 + 25000;
-	timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
+	timeToLaunchTimeBomb = 0;
 	timeMarkerMoveTimeBomb = game.time.now + 1000;
 	timeMarkerCheckIfLaserFiredRecently = game.time.now + Math.random()*3000 + 3000;
 
