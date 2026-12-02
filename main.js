@@ -492,8 +492,16 @@ game_state.main.prototype = {
 			r.animations.add('flashRed', [3, 4], 4, true); // this is to be play'ed when hit with the laser
 			r.events.onAnimationComplete.add(function (r) {
 				r.frame = 0;
+				if (r.safeModeText) {
+					r.safeModeText.visible = false;
+				}
 			}, r);
 			r.frame = 0;
+			r.safeModeEndTime = 0;
+			r.safeModeText = game.add.text(0, 0, "", { font: "bold 36px monospace", fill: "#ffffff", stroke: "#000000", strokeThickness: 5, align: "center" });
+			r.safeModeText.anchor.setTo(0.5, 0.5);
+			r.safeModeText.visible = false;
+			r.addChild(r.safeModeText);
 			boxReflectorArr.push(r);
 			allGridObjectsArr.push(r);
 		}
@@ -842,6 +850,18 @@ game_state.main.prototype = {
 		}
 
 		if (!isIntroLevel()) {
+			boxReflectorArr.forEach(function (b) {
+				if (b.alive && b.safeModeText) {
+					var safeAnim = b.animations.getAnimation('safeMode');
+					if (safeAnim && safeAnim.isPlaying && b.safeModeEndTime > game.time.now) {
+						var secsLeft = Math.max(1, Math.ceil((b.safeModeEndTime - game.time.now) / 1000));
+						b.safeModeText.setText(secsLeft.toString());
+						b.safeModeText.visible = true;
+					} else {
+						b.safeModeText.visible = false;
+					}
+				}
+			});
 			if (game.time.now > timeMarkerShuffleBlueReflectors) {
 				updateObjectPositions(boxReflectorArr, true); // all should move
 				timeMarkerShuffleBlueReflectors = game.time.now + Math.random() * 5000 + 25000;
@@ -2713,6 +2733,11 @@ function shooterDirection() {
 // }
 function clickOnBoxReflectorListener(sprite, pointer) {
 	sprite.play("safeMode");
+	sprite.safeModeEndTime = game.time.now + 2000;
+	if (sprite.safeModeText) {
+		sprite.safeModeText.setText("2");
+		sprite.safeModeText.visible = true;
+	}
 }
 
 function reorientShooterAsNecessary() {
