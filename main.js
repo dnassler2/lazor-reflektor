@@ -111,6 +111,13 @@ var level2TipsArr = [
 var isTransitioningLevel = false;
 var waitingForNextLevelStart = false;
 var waitingForBlueBoxConfirm = false;
+var isUserPaused = false;
+var pausedText = null;
+var pausedSavedVelocityX = 0;
+var pausedSavedVelocityY = 0;
+var pausedSavedIntroPromptVisible = false;
+var pausedSavedLevel2TipVisible = false;
+var pausedSavedLifeLostVisible = false;
 var timeMarkerWaitForNextLevel = 0;
 var introHasFired = false;
 var introHasReflected = false;
@@ -613,6 +620,7 @@ game_state.main.prototype = {
 
 		game.input.keyboard.addKey(Phaser.Keyboard.BACKWARD_SLASH).onDown.add(fullscreenKeyPressed);
 		game.input.keyboard.addKey(Phaser.Keyboard.Z).onDown.add(reverseShooterDirection);
+		game.input.keyboard.addKey(Phaser.Keyboard.P).onDown.add(toggleUserPause);
 
 		// for debugging only...
 		game.input.keyboard.addKey(Phaser.Keyboard.ZERO).onDown.add(
@@ -709,6 +717,11 @@ game_state.main.prototype = {
 		level2TipText = game.add.bitmapText(game.world.centerX, 20, "pressStart2P", "", 22);
 		level2TipText.align = "center";
 		level2TipText.visible = false;
+
+		pausedText = game.add.bitmapText(game.world.centerX, 20, "pressStart2P", "", 28);
+		pausedText.align = "center";
+		pausedText.tint = 0xFFFF00;
+		pausedText.visible = false;
 		scoreText = game.add.bitmapText(game.world.width - 10, 50, "pressStart2P", "", 50);
 		//scoreText.anchor.setTo(1,0);
 		scoreText.align = "right";
@@ -1052,7 +1065,7 @@ function fullscreenKeyPressed() {
 }
 
 function reverseShooterDirection() {
-	if (gameOver || shooterDead || isTransitioningLevel || waitingForNextLevelStart || waitingForBlueBoxConfirm) {
+	if (gameOver || shooterDead || isUserPaused || isTransitioningLevel || waitingForNextLevelStart || waitingForBlueBoxConfirm) {
 		return;
 	}
 	if (laserFiring) {
@@ -1066,6 +1079,83 @@ function reverseShooterDirection() {
 	}
 	shooter1.body.velocity.x = -shooter1.body.velocity.x;
 	shooter1.body.velocity.y = -shooter1.body.velocity.y;
+}
+
+function toggleUserPause() {
+	if (!isUserPaused && (gameOver || shooterDead || isTransitioningLevel || waitingForNextLevelStart || waitingForBlueBoxConfirm)) {
+		return;
+	}
+	if (!isUserPaused) {
+		isUserPaused = true;
+		savedGameTime = game.time.now;
+		if (laserFiring) {
+			stopFiringLaserCallback(true);
+		}
+		pausedSavedVelocityX = shooter1.body.velocity.x;
+		pausedSavedVelocityY = shooter1.body.velocity.y;
+		shooter1.body.velocity.setTo(0, 0);
+
+		pausedSavedIntroPromptVisible = introPromptText ? introPromptText.visible : false;
+		pausedSavedLevel2TipVisible = level2TipText ? level2TipText.visible : false;
+		pausedSavedLifeLostVisible = lifeLostText ? lifeLostText.visible : false;
+		if (introPromptText) introPromptText.visible = false;
+		if (level2TipText) level2TipText.visible = false;
+		if (lifeLostText) lifeLostText.visible = false;
+
+		if (pausedText) {
+			setTextCenter(pausedText, "* PAUSED *", true, false);
+			pausedText.y = 20;
+			pausedText.visible = true;
+		}
+		timeBombArr.forEach(function (tb) {
+			if (tb.alive && tb.timeBombEvent && tb.timeBombEventType !== "explode") {
+				tb.pausedRemainingMs = Math.max(100, (tb.phaseEndTime || game.time.now) - game.time.now);
+				game.time.events.remove(tb.timeBombEvent);
+				tb.timeBombEvent = null;
+				tb.animations.paused = true;
+			}
+		});
+		boxReflectorArr.forEach(function (b) {
+			if (b.alive && b.safeModeEndTime > game.time.now) {
+				var safeAnim = b.animations.getAnimation('safeMode');
+				if (safeAnim && safeAnim.isPlaying) {
+					safeAnim.paused = true;
+					b.pausedSafeMode = true;
+				}
+			}
+		});
+	} else {
+		isUserPaused = false;
+		if (pausedText) pausedText.visible = false;
+		if (introPromptText) introPromptText.visible = pausedSavedIntroPromptVisible;
+		if (level2TipText) level2TipText.visible = pausedSavedLevel2TipVisible;
+		if (lifeLostText) lifeLostText.visible = pausedSavedLifeLostVisible;
+
+		shooter1.body.velocity.setTo(pausedSavedVelocityX, pausedSavedVelocityY);
+		restoreTimeMarkers();
+		timeBombArr.forEach(function (tb) {
+			if (tb.alive && tb.pausedRemainingMs != null && tb.timeBombEventType && tb.timeBombEventType !== "explode") {
+				(function (sprite, evType, remMs) {
+					sprite.phaseEndTime = game.time.now + remMs;
+					sprite.timeBombEvent = game.time.events.add(remMs, function () {
+						timeBombEventCB(sprite, evType);
+					}, this);
+					sprite.pausedRemainingMs = null;
+					sprite.animations.paused = false;
+				}).call(this, tb, tb.timeBombEventType, tb.pausedRemainingMs);
+			}
+		});
+		boxReflectorArr.forEach(function (b) {
+			if (b.alive && b.pausedSafeMode) {
+				var safeAnim = b.animations.getAnimation('safeMode');
+				if (safeAnim) {
+					safeAnim.paused = false;
+				}
+				b.pausedSafeMode = false;
+			}
+		});
+		savedGameTime = 0;
+	}
 }
 
 function createGameElement(shapeName, canRotate, frameNum) {
@@ -1193,7 +1283,7 @@ function fireButtonPressed() {
 		}
 		return;
 	}
-	if (isTransitioningLevel) {
+	if (isUserPaused || isTransitioningLevel) {
 		return;
 	}
 	if (!gameOver && shooterDead) {
@@ -1614,6 +1704,8 @@ function gameLevelTimeout() {
 	if (introPromptText) introPromptText.visible = false;
 	if (lifeLostText) lifeLostText.visible = false;
 	if (level2TipText) level2TipText.visible = false;
+	if (pausedText) pausedText.visible = false;
+	isUserPaused = false;
 
 	removeAndKillAllTimeBombEvents();
 
@@ -1699,6 +1791,8 @@ function restartGame() {
 	isTransitioningLevel = false;
 	waitingForNextLevelStart = false;
 	waitingForBlueBoxConfirm = false;
+	isUserPaused = false;
+	if (pausedText) pausedText.visible = false;
 	timeMarkerWaitForNextLevel = 0;
 	timeMarkerLevel2Tip = 0;
 	level2TipIndex = 0;
@@ -1927,6 +2021,9 @@ function spawnBlueReflectorBox() {
 			b.reset(point.x, point.y);
 			b.frame = 0;
 			b.safeModeEndTime = 0;
+			b.pausedSafeMode = false;
+			var safeAnim = b.animations.getAnimation('safeMode');
+			if (safeAnim) safeAnim.paused = false;
 			if (b.safeModeText) b.safeModeText.visible = false;
 			b.alpha = 0;
 			b.scale.setTo(0, 0);
@@ -2765,7 +2862,7 @@ function shooterDirection() {
 // 	}
 // }
 function clickOnBoxReflectorListener(sprite, pointer) {
-	if (gameOver || shooterDead || isTransitioningLevel || waitingForNextLevelStart || waitingForBlueBoxConfirm) {
+	if (gameOver || shooterDead || isUserPaused || isTransitioningLevel || waitingForNextLevelStart || waitingForBlueBoxConfirm) {
 		return;
 	}
 	if (sprite.safeModeEndTime > game.time.now) {
@@ -3593,6 +3690,17 @@ function restoreTimeMarkers() {
 			b.safeModeEndTime += haltedTimeInterval;
 		}
 	});
+	timeBombArr.forEach(function (tb) {
+		if (tb.alive && tb.explodeTime > 0) {
+			tb.explodeTime += haltedTimeInterval;
+		}
+	});
+	if (introPromptStartTime > 0) {
+		introPromptStartTime += haltedTimeInterval;
+	}
+	if (timeMarkerLevel2Tip > 0) {
+		timeMarkerLevel2Tip += haltedTimeInterval;
+	}
 }
 
 // ===
@@ -3802,10 +3910,15 @@ function removeTimeBombEvent(timeBombSprite) {
 			game.time.events.remove(timeBombSprite.timeBombEvent);
 		}
 		timeBombSprite.timeBombEvent = null;
-		timeBombSprite.timeBombEventType = null;
-		timeBombTimerInfo[timeBombSprite.shapeId] = null;
-		timeBombSprite.textMinus25Sprite = null;
 	}
+	timeBombSprite.timeBombEventType = null;
+	timeBombSprite.pausedRemainingMs = null;
+	timeBombSprite.phaseEndTime = 0;
+	if (timeBombSprite.animations) {
+		timeBombSprite.animations.paused = false;
+	}
+	timeBombTimerInfo[timeBombSprite.shapeId] = null;
+	timeBombSprite.textMinus25Sprite = null;
 }
 function setTimeBombEvent(timeBombSprite, eventType) {
 	removeTimeBombEvent(timeBombSprite);
@@ -3820,6 +3933,8 @@ function setTimeBombEvent(timeBombSprite, eventType) {
 		// eventType === "explode"
 		timeInterval = 2;
 	}
+	timeBombSprite.phaseEndTime = game.time.now + Phaser.Timer.SECOND * timeInterval;
+	timeBombSprite.pausedRemainingMs = null;
 	timeBombSprite.timeBombEvent = game.time.events.add(
 		Phaser.Timer.SECOND * timeInterval,
 		function () {
