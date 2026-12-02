@@ -105,7 +105,7 @@ var warned60SecondsLeft = false;
 var warnedLastLife = false;
 var level2TipsArr = [
 	"PRESS Z TO REVERSE DIRECTION",
-	"CLICK BLUE BOXES TO\nTEMPORARILY NEUTRALIZE",
+	"CLICK BLUE BOXES TO NEUTRALIZE\n(COSTS 10 SECONDS OF TIME!)",
 	"CLICK TRIANGLES TO ROTATE\nOR DRAG TO MOVE THEM"
 ];
 var isTransitioningLevel = false;
@@ -1997,6 +1997,8 @@ function confirmAddBlueBox() {
 		timeBombsUnlocked = true;
 		timeToLaunchTimeBomb = game.time.now + game.rnd.integerInRange(15000, 30000);
 		timeMarkerMoveTimeBomb = game.time.now + 1000;
+	} else if (currentLevel > 5) {
+		timeToLaunchTimeBomb = Math.min(timeToLaunchTimeBomb, game.time.now + timeBombIntervalNextBombLaunch());
 	}
 	savedGameTime = 0;
 }
@@ -2025,13 +2027,14 @@ function startMainGameLevel() {
 	timeToLaunchTimeBomb = 0;
 	timeMarkerMoveTimeBomb = 0;
 	timeMarkerCheckIfLaserFiredRecently = game.time.now + Math.random() * 3000 + 3000;
-	timeMarkerLevel2Tip = game.time.now + 8000;
+	timeMarkerLevel2Tip = game.time.now + 14000;
 	level2TipIndex = 0;
 	warned60SecondsLeft = gameLevelTimer <= 60;
 	warnedLastLife = totalHealthShooter === 1;
 
 	savedGameTime = 0;
 	isTransitioningLevel = false;
+	showLevel2Tip("NEUTRALIZING A BLUE BOX\nCOSTS 10 SECONDS OF TIME!", 4500);
 }
 
 function laserTimerEventCallback() {
@@ -2762,12 +2765,30 @@ function shooterDirection() {
 // 	}
 // }
 function clickOnBoxReflectorListener(sprite, pointer) {
+	if (gameOver || shooterDead || isTransitioningLevel || waitingForNextLevelStart || waitingForBlueBoxConfirm) {
+		return;
+	}
+	if (sprite.safeModeEndTime > game.time.now) {
+		return;
+	}
+
+	var neutralizeSeconds = 10;
+	gameLevelTimer = Math.max(0, gameLevelTimer - neutralizeSeconds);
+	setTextRight(timerText, gameLevelTimer.toString());
+	if (gameLevelTimer <= 0) {
+		audioGameOver.play();
+		gameLevelTimeout();
+		return;
+	}
+
 	sprite.play("safeMode");
-	sprite.safeModeEndTime = game.time.now + 10000;
+	sprite.safeModeEndTime = game.time.now + neutralizeSeconds * 1000;
 	if (sprite.safeModeText) {
-		sprite.safeModeText.setText("10");
+		sprite.safeModeText.setText(neutralizeSeconds.toString());
 		sprite.safeModeText.visible = true;
 	}
+	showLevel2Tip("BLUE BOX NEUTRALIZED! -10 SECONDS!", 3500);
+	timeMarkerLevel2Tip = game.time.now + 12000;
 }
 
 function reorientShooterAsNecessary() {
@@ -3730,6 +3751,9 @@ function maxSimultaneousTimeBombs() {
 	return 1;
 }
 function timeBombIntervalNextBombLaunch() {
+	if (currentLevel > 5) {
+		return game.rnd.integerInRange(20000, 30000);
+	}
 	return 60000;
 }
 
