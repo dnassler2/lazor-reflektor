@@ -586,6 +586,7 @@ game_state.main.prototype = {
 		moveDownKey = game.input.keyboard.addKey(Phaser.Keyboard.S);
 
 		game.input.keyboard.addKey(Phaser.Keyboard.BACKWARD_SLASH).onDown.add( fullscreenKeyPressed );
+		game.input.keyboard.addKey(Phaser.Keyboard.Z).onDown.add( reverseShooterDirection );
 		game.input.keyboard.addKey(Phaser.Keyboard.ENTER).onDown.add( function () {
 			if ( isIntroLevel() && !gameOver && !isTransitioningLevel ) {
 				advanceToMainGame();
@@ -1010,6 +1011,23 @@ function rotateTriangleReflector( r, randomRotate ) {
 
 function fullscreenKeyPressed() {
 		game.scale.startFullScreen();
+}
+
+function reverseShooterDirection() {
+	if ( gameOver || shooterDead || isTransitioningLevel || waitingForNextLevelStart || waitingForBlueBoxConfirm ) {
+		return;
+	}
+	if ( laserFiring ) {
+		if ( saveShooterVelocityX != null ) {
+			saveShooterVelocityX = -saveShooterVelocityX;
+		}
+		if ( saveShooterVelocityY != null ) {
+			saveShooterVelocityY = -saveShooterVelocityY;
+		}
+		return;
+	}
+	shooter1.body.velocity.x = -shooter1.body.velocity.x;
+	shooter1.body.velocity.y = -shooter1.body.velocity.y;
 }
 
 function createGameElement( shapeName, canRotate, frameNum ) {
