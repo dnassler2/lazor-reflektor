@@ -570,6 +570,11 @@ game_state.main.prototype = {
 			r.animations.add('arm2', [0, 1], 4, true);
 			r.animations.add('arm3', [2, 3], 8, true);
 			r.animations.add('explode', [4, 5, 6, 7, 6, 7, 6, 7], 4, false);
+			r.explodeTime = 0;
+			r.countdownText = game.add.text(0, 0, "", { font: "bold 32px monospace", fill: "#ffffff", stroke: "#000000", strokeThickness: 5, align: "center" });
+			r.countdownText.anchor.setTo(0.5, 0.5);
+			r.countdownText.visible = false;
+			r.addChild(r.countdownText);
 			timeBombArr.push(r);
 			allGridObjectsArr.push(r);
 		}
@@ -853,11 +858,16 @@ game_state.main.prototype = {
 			boxReflectorArr.forEach(function (b) {
 				if (b.alive && b.safeModeText) {
 					var safeAnim = b.animations.getAnimation('safeMode');
-					if (safeAnim && safeAnim.isPlaying && b.safeModeEndTime > game.time.now) {
+					if (b.safeModeEndTime > game.time.now && safeAnim && safeAnim.isPlaying) {
 						var secsLeft = Math.max(1, Math.ceil((b.safeModeEndTime - game.time.now) / 1000));
 						b.safeModeText.setText(secsLeft.toString());
 						b.safeModeText.visible = true;
 					} else {
+						if (safeAnim && safeAnim.isPlaying) {
+							safeAnim.stop();
+							b.frame = 0;
+						}
+						b.safeModeEndTime = 0;
 						b.safeModeText.visible = false;
 					}
 				}
@@ -893,6 +903,18 @@ game_state.main.prototype = {
 			timeMarkerMoveTimeBomb = game.time.now + 2000;
 		}
 
+		timeBombArr.forEach(function (tb) {
+			if (tb.countdownText) {
+				if (tb.alive && tb.timeBombEventType !== "explode" && tb.explodeTime > game.time.now) {
+					var tbSecsLeft = Math.max(1, Math.ceil((tb.explodeTime - game.time.now) / 1000));
+					tb.countdownText.setText(tbSecsLeft.toString());
+					tb.countdownText.visible = true;
+				} else {
+					tb.countdownText.visible = false;
+				}
+			}
+		});
+
 		if (specialPrizesArr.length > 0) {
 			specialPrizesArr.forEach(function (p) {
 				if (game.time.now > p.timeMarkerMove) {
@@ -907,7 +929,7 @@ game_state.main.prototype = {
 			timeMarkerTweakTriangles = game.time.now + Math.random() * 5000 + 2000;
 		}
 
-		if (!isIntroLevel() && timeBombsUnlocked && game.time.now > timeToLaunchTimeBomb) {
+		if (currentLevel >= 3 && timeBombsUnlocked && game.time.now > timeToLaunchTimeBomb) {
 			launchTimeBomb();
 			timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
 		}
@@ -1887,6 +1909,7 @@ function advanceToMainGame() {
 	}
 
 	stopFiringLaserCallback(true);
+	removeAndKillAllTimeBombEvents();
 	shooter1.body.velocity.setTo(0, 0);
 
 	savedGameTime = game.time.now;
@@ -1903,6 +1926,8 @@ function spawnBlueReflectorBox() {
 			var point = findEmptyGridLocation();
 			b.reset(point.x, point.y);
 			b.frame = 0;
+			b.safeModeEndTime = 0;
+			if (b.safeModeText) b.safeModeText.visible = false;
 			b.alpha = 0;
 			b.scale.setTo(0, 0);
 			game.add.tween(b).to({ alpha: 1 }, 400, Phaser.Easing.Linear.None, true);
@@ -1925,6 +1950,7 @@ function updateBlueReflectorCount() {
 		waitingForBlueBoxConfirm = true;
 		savedGameTime = game.time.now;
 		timeMarkerWaitForNextLevel = game.time.now + 500;
+		removeAndKillAllTimeBombEvents();
 		shooter1.body.velocity.setTo(0, 0);
 
 		var nextBoxCount = targetCount;
@@ -1935,10 +1961,6 @@ function updateBlueReflectorCount() {
 			true
 		);
 		gameStartingText.visible = true;
-	} else if (!timeBombsUnlocked && fiveBlueBoxesScore !== null && totalPrizeHits >= fiveBlueBoxesScore + 100) {
-		timeBombsUnlocked = true;
-		timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
-		showBonusInfo("WATCH OUT! TIME BOMBS!", 2000);
 	}
 }
 
@@ -1962,9 +1984,7 @@ function confirmAddBlueBox() {
 	}
 	setTextRight(timerText, gameLevelTimer.toString());
 	timerText.alpha = 1;
-	if (aliveCount >= boxReflectorArr.length && fiveBlueBoxesScore === null) {
-		fiveBlueBoxesScore = totalPrizeHits;
-	}
+	currentLevel = 1 + aliveCount;
 
 	if (saveShooterVelocityX != null) {
 		shooter1.body.velocity.setTo(saveShooterVelocityX, saveShooterVelocityY);
@@ -1973,6 +1993,11 @@ function confirmAddBlueBox() {
 	}
 
 	restoreTimeMarkers();
+	if (!timeBombsUnlocked && currentLevel >= 3) {
+		timeBombsUnlocked = true;
+		timeToLaunchTimeBomb = game.time.now + game.rnd.integerInRange(15000, 30000);
+		timeMarkerMoveTimeBomb = game.time.now + 1000;
+	}
 	savedGameTime = 0;
 }
 
@@ -1998,7 +2023,7 @@ function startMainGameLevel() {
 	timeMarkerMoveBlueSquares = game.time.now + 2000;
 	timeMarkerShuffleBlueReflectors = game.time.now + Math.random() * 5000 + 25000;
 	timeToLaunchTimeBomb = 0;
-	timeMarkerMoveTimeBomb = game.time.now + 1000;
+	timeMarkerMoveTimeBomb = 0;
 	timeMarkerCheckIfLaserFiredRecently = game.time.now + Math.random() * 3000 + 3000;
 	timeMarkerLevel2Tip = game.time.now + 8000;
 	level2TipIndex = 0;
@@ -2451,11 +2476,16 @@ function calcHitPoint(direction, spriteCollide, x0, y0) {
 		}
 
 		if (spriteCollide.name == "boxReflector1") {
-			//var currentFrame = spriteCollide.animations.getAnimation('safeMode').frame;
-			var currentFrame = spriteCollide.frame;
 			var animation = spriteCollide.animations.getAnimation('safeMode');
-			if (debug == 1) console.log("!!!!!!!******** boxReflector1 isPlaying=" + animation.isPlaying + ", frame=" + currentFrame);
-			if (currentFrame == 0 && !animation.isPlaying) {
+			var isNeutralized = spriteCollide.safeModeEndTime > game.time.now && animation && animation.isPlaying;
+			if (!isNeutralized) {
+				if (animation && animation.isPlaying) {
+					animation.stop();
+				}
+				spriteCollide.safeModeEndTime = 0;
+				if (spriteCollide.safeModeText) {
+					spriteCollide.safeModeText.visible = false;
+				}
 				r.isReflectingBack = true;
 				spriteCollide.play('flashRed');
 				game.time.events.add(1000, function () {
@@ -3537,6 +3567,11 @@ function restoreTimeMarkers() {
 	timeMarkerMoveTimeBomb = game.time.now + haltedTimeInterval;
 	timeMarkerTweakTriangles = game.time.now + haltedTimeInterval;
 	timeToLaunchTimeBomb = game.time.now + haltedTimeInterval;
+	boxReflectorArr.forEach(function (b) {
+		if (b.alive && b.safeModeEndTime > 0) {
+			b.safeModeEndTime += haltedTimeInterval;
+		}
+	});
 }
 
 // ===
@@ -3673,6 +3708,17 @@ function launchTimeBomb() {
 		});
 	audioTimeBombLaunched.play();
 	timeBombSprite.play('arm1');
+	timeBombSprite.explodeTime = game.time.now + 22000;
+	if (timeBombSprite.countdownText) {
+		timeBombSprite.countdownText.setText("22");
+		timeBombSprite.countdownText.visible = true;
+	}
+	if (isIntroLevel()) {
+		showBonusInfo("TIME BOMB SPAWNED! SHOOT IT!", 3000);
+	} else {
+		showLevel2Tip("TIME BOMB SPAWNED! SHOOT IT!", 3500);
+		timeMarkerLevel2Tip = game.time.now + 12000;
+	}
 	//timeBombSprite.alpha = 0.1;
 	if (timeBombGroup.countLiving() >= 4 && gameLevelTimer < 100) {
 		showBonusInfo("Time Bomb ALERT!", 2000);
@@ -3681,24 +3727,16 @@ function launchTimeBomb() {
 }
 
 function maxSimultaneousTimeBombs() {
-	if (gameLevelTimer < 25) {
-		return 1;
-	} else if (gameLevelTimer < 50) {
-		return 2;
-	} else if (gameLevelTimer < 100) {
-		return 4;
-	} else if (gameLevelTimer < 150) {
-		return 6;
-	} else if (gameLevelTimer < 175) {
-		return 8;
-	}
-	return 10;
+	return 1;
 }
 function timeBombIntervalNextBombLaunch() {
-	return game.rnd.integerInRange(1000, 15000);
+	return 60000;
 }
 
 function destroyedTimeBomb(timeBombSprite) {
+	if (timeBombSprite.countdownText) {
+		timeBombSprite.countdownText.visible = false;
+	}
 	removeTimeBombEvent(timeBombSprite);
 	timeBombSprite.kill();
 	//debugTimeBombEvents();
@@ -3725,8 +3763,7 @@ function removeAndKillAllTimeBombEvents() {
 		sprite = timeBombTimerInfo[shapeId];
 		if (sprite) {
 			if (debug !== 0) console.log("about to remove time bomb event for shapeId=" + shapeId);
-			removeTimeBombEvent(sprite);
-			sprite.kill();
+			destroyedTimeBomb(sprite);
 		}
 		timeBombTimerInfo[shapeId] = null;
 	}
