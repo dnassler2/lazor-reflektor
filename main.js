@@ -97,6 +97,17 @@ var introPromptStartTime = 0;
 var introPromptText = null;
 var lifeLostText = null;
 var lifeLostTween = null;
+var level2TipText = null;
+var level2TipTween = null;
+var timeMarkerLevel2Tip = 0;
+var level2TipIndex = 0;
+var warned60SecondsLeft = false;
+var warnedLastLife = false;
+var level2TipsArr = [
+	"PRESS Z TO REVERSE DIRECTION",
+	"CLICK BLUE BOXES TO\nTEMPORARILY NEUTRALIZE",
+	"CLICK TRIANGLES TO ROTATE\nOR DRAG TO MOVE THEM"
+];
 var isTransitioningLevel = false;
 var waitingForNextLevelStart = false;
 var waitingForBlueBoxConfirm = false;
@@ -681,6 +692,10 @@ game_state.main.prototype = {
 		lifeLostText.align = "center";
 		lifeLostText.tint = 0xFF4444;
 		lifeLostText.visible = false;
+
+		level2TipText = game.add.bitmapText(game.world.centerX, 20, "pressStart2P", "", 22);
+		level2TipText.align = "center";
+		level2TipText.visible = false;
 		scoreText = game.add.bitmapText(game.world.width - 10, 50, "pressStart2P", "", 50);
 		//scoreText.anchor.setTo(1,0);
 		scoreText.align = "right";
@@ -879,6 +894,8 @@ game_state.main.prototype = {
 
 		if (isIntroLevel() && !gameOver && !isTransitioningLevel) {
 			updateIntroPrompt();
+		} else if (!isIntroLevel() && !gameOver && !shooterDead && !isTransitioningLevel && !waitingForNextLevelStart && !waitingForBlueBoxConfirm) {
+			updateLevel2Tips();
 		}
 
 		if (timeMarkerCheckIfLaserFiredRecently !== 0 && game.time.now > timeMarkerCheckIfLaserFiredRecently) {
@@ -1518,6 +1535,13 @@ function shooterDies() {
 		lifeLostTween.stop();
 		lifeLostTween = null;
 	}
+	if (level2TipTween) {
+		level2TipTween.stop();
+		level2TipTween = null;
+	}
+	if (level2TipText) {
+		level2TipText.visible = false;
+	}
 	if (lifeLostText) {
 		var livesWord = totalHealthShooter === 1 ? "LIFE" : "LIVES";
 		setTextCenter(lifeLostText, "-1 LIFE! " + totalHealthShooter + " " + livesWord + " LEFT", true, false);
@@ -1547,6 +1571,7 @@ function gameLevelTimeout() {
 	shooterDead = true; // shooter is considered "dead" unless it is alive
 	if (introPromptText) introPromptText.visible = false;
 	if (lifeLostText) lifeLostText.visible = false;
+	if (level2TipText) level2TipText.visible = false;
 
 	removeAndKillAllTimeBombEvents();
 
@@ -1633,6 +1658,10 @@ function restartGame() {
 	waitingForNextLevelStart = false;
 	waitingForBlueBoxConfirm = false;
 	timeMarkerWaitForNextLevel = 0;
+	timeMarkerLevel2Tip = 0;
+	level2TipIndex = 0;
+	warned60SecondsLeft = false;
+	warnedLastLife = false;
 	introHasFired = false;
 	introHasReflected = false;
 	introPromptStage = 0;
@@ -1658,6 +1687,9 @@ function restartGame() {
 	gameplayObjectsGroup.visible = true;
 	if (introPromptText) {
 		introPromptText.visible = false;
+	}
+	if (level2TipText) {
+		level2TipText.visible = false;
 	}
 
 	finalScoreText.visible = false;
@@ -1777,6 +1809,49 @@ function updateIntroPrompt() {
 	}
 }
 
+function showLevel2Tip(msg, duration) {
+	if (!level2TipText || gameOver || shooterDead) return;
+	if (level2TipTween) {
+		level2TipTween.stop();
+		level2TipTween = null;
+	}
+	setTextCenter(level2TipText, msg, true, false);
+	level2TipText.y = 20;
+	level2TipText.alpha = 1;
+	level2TipText.visible = true;
+	level2TipTween = game.add.tween(level2TipText).to({ alpha: 0 }, 800, Phaser.Easing.Linear.None, true, duration ? duration : 3500);
+	level2TipTween.onComplete.add(function () {
+		level2TipText.visible = false;
+	});
+}
+
+function updateLevel2Tips() {
+	if (!level2TipText || isIntroLevel() || gameOver || shooterDead || isTransitioningLevel) return;
+	if (lifeLostText && lifeLostText.visible) return;
+
+	if (gameLevelTimer > 65) {
+		warned60SecondsLeft = false;
+	}
+	if (!warnedLastLife && totalHealthShooter === 1) {
+		warnedLastLife = true;
+		showLevel2Tip("LAST LIFE SO BE CAREFUL!", 4000);
+		timeMarkerLevel2Tip = game.time.now + 15000;
+		return;
+	}
+	if (!warned60SecondsLeft && gameLevelTimer <= 60) {
+		warned60SecondsLeft = true;
+		showLevel2Tip("ONLY 60 SECONDS LEFT!", 4000);
+		timeMarkerLevel2Tip = game.time.now + 15000;
+		return;
+	}
+	if (timeMarkerLevel2Tip > 0 && game.time.now > timeMarkerLevel2Tip) {
+		var tipMsg = level2TipsArr[level2TipIndex % level2TipsArr.length];
+		level2TipIndex += 1;
+		showLevel2Tip(tipMsg, 4000);
+		timeMarkerLevel2Tip = game.time.now + 16000;
+	}
+}
+
 function advanceToMainGame() {
 	if (!isIntroLevel() || isTransitioningLevel || gameOver) return;
 
@@ -1786,6 +1861,9 @@ function advanceToMainGame() {
 
 	if (introPromptText) {
 		introPromptText.visible = false;
+	}
+	if (level2TipText) {
+		level2TipText.visible = false;
 	}
 
 	stopFiringLaserCallback(true);
@@ -1902,6 +1980,10 @@ function startMainGameLevel() {
 	timeToLaunchTimeBomb = 0;
 	timeMarkerMoveTimeBomb = game.time.now + 1000;
 	timeMarkerCheckIfLaserFiredRecently = game.time.now + Math.random() * 3000 + 3000;
+	timeMarkerLevel2Tip = game.time.now + 8000;
+	level2TipIndex = 0;
+	warned60SecondsLeft = gameLevelTimer <= 60;
+	warnedLastLife = totalHealthShooter === 1;
 
 	savedGameTime = 0;
 	isTransitioningLevel = false;
