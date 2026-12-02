@@ -93,6 +93,7 @@ var timeBombsUnlocked = false;
 var introLevelDuration = 240;
 var introScoreGoal = 100;
 var introPromptStage = 0;
+var introPromptStartTime = 0;
 var introPromptText = null;
 var isTransitioningLevel = false;
 var waitingForNextLevelStart = false;
@@ -782,7 +783,7 @@ game_state.main.prototype = {
     		+ "lazor.reflektor@gmail.com\n"
     		, true, true);
     	//gameOverlayText.setText("LAZOR REFLEKTOR!!!\n\n\n\nGAME OVER\n\ntouch or press spacebar\nto start");
-    	setTextCenter( gameOverlayText, "LAZOR REFLEKTOR!!!\n\n\n\nGAME OVER\n\ntouch screen\nto start");
+    	setTextCenter( gameOverlayText, "LAZOR REFLEKTOR!!!\n\n\n\nGAME OVER\n\nclick to start");
     	//showIntroInfo();
 
     	doneInit = true;
@@ -1658,22 +1659,17 @@ function restartGame() {
 	// ==
 	startupSequenceAllReflectors();
 
-	//gameStartingText.setText("GET READY!\n\n3");
-	game.time.events.add(Phaser.Timer.SECOND, function () {
-		setTextCenter( gameStartingText, "LEVEL 1: INTRO\nGET READY!\n\n3", true, true);
-		gameStartingText.visible = true;
-	}, this);
-	game.time.events.add(Phaser.Timer.SECOND*2, function () {
-			//gameStartingText.setText("GET READY!\n\n2");
-			setTextCenter( gameStartingText, "LEVEL 1: INTRO\nGET READY!\n\n2", true, true);
-	}, this);
-	game.time.events.add(Phaser.Timer.SECOND*3, function () {
-			//gameStartingText.setText("GET READY!\n\n1");
-			setTextCenter( gameStartingText, "LEVEL 1: INTRO\nGET READY!\n\n1", true, true);
-	}, this);
+	var countdownStart = 10;
+	for ( var c = 0; c < countdownStart; c++ ) {
+		(function(stepIndex, countVal) {
+			game.time.events.add(Phaser.Timer.SECOND * (stepIndex + 1), function () {
+				setTextCenter( gameStartingText, "LEVEL 1: INTRO\nGET READY!\n\n" + countVal, true, true);
+				gameStartingText.visible = true;
+			}, this);
+		})(c, countdownStart - c);
+	}
 
-	// maybe put all of the below logic in timer to go after 3 seconds
-	game.time.events.add(Phaser.Timer.SECOND*4, function() {
+	game.time.events.add(Phaser.Timer.SECOND * (countdownStart + 1), function() {
 		// play sound
 		audioGameStart.play();
 
@@ -1688,6 +1684,7 @@ function restartGame() {
 		if ( introPromptText ) {
 			introPromptText.visible = true;
 			introPromptStage = 0;
+			introPromptStartTime = game.time.now;
 			updateIntroPrompt();
 		}
 
@@ -1739,26 +1736,21 @@ function restartLevel() {
 
 }
 
+var introPromptMessages = [
+	"PRESS Z KEY TO REVERSE DIRECTION\nPRESS SPACE TO FIRE LASER",
+	"LASERS BOUNCE OFF TRIANGLES\nDRAG OR CLICK TRIANGLES TO AIM",
+	"HIT GREEN & BONUS BLOCKS FOR PTS\nGOAL: 100 PTS OR WAIT FOR LVL 2"
+];
+
 function updateIntroPrompt() {
 	if ( !introPromptText || !isIntroLevel() || gameOver || isTransitioningLevel ) return;
 
-	var nextStage = 1;
-	if ( introHasReflected || gameLevelTimer <= introLevelDuration - 15 ) {
-		nextStage = 3;
-	} else if ( introHasFired ) {
-		nextStage = 2;
-	}
+	var elapsed = Math.max(0, game.time.now - introPromptStartTime);
+	var nextStage = (Math.floor(elapsed / 6000) % introPromptMessages.length) + 1;
 
 	if ( nextStage !== introPromptStage ) {
 		introPromptStage = nextStage;
-		var msg = "";
-		if ( nextStage === 1 ) {
-			msg = "PRESS Z KEY TO REVERSE DIRECTION\nPRESS SPACE TO FIRE LASER";
-		} else if ( nextStage === 2 ) {
-			msg = "LASERS BOUNCE OFF TRIANGLES\nDRAG OR CLICK TRIANGLES TO AIM";
-		} else {
-			msg = "HIT GREEN & BONUS BLOCKS FOR PTS\nGOAL: 100 PTS OR WAIT FOR LVL 2";
-		}
+		var msg = introPromptMessages[nextStage - 1];
 		setTextCenter( introPromptText, msg, true, false );
 		introPromptText.y = 20;
 		introPromptText.visible = true;
