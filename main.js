@@ -488,7 +488,7 @@ game_state.main.prototype = {
 			reflectorGroup1.add(r);
 			r.inputEnabled = true;
 			r.events.onInputDown.add(clickOnBoxReflectorListener, this);
-			r.animations.add('safeMode', [2, 1], 1, false); // this is to be played when the user clicks on it
+			r.animations.add('safeMode', [2, 2, 2, 2, 2, 1, 1, 1, 1, 1], 1, false); // this is to be played when the user clicks on it
 			r.animations.add('flashRed', [3, 4], 4, true); // this is to be play'ed when hit with the laser
 			r.events.onAnimationComplete.add(function (r) {
 				r.frame = 0;
@@ -2733,9 +2733,9 @@ function shooterDirection() {
 // }
 function clickOnBoxReflectorListener(sprite, pointer) {
 	sprite.play("safeMode");
-	sprite.safeModeEndTime = game.time.now + 2000;
+	sprite.safeModeEndTime = game.time.now + 10000;
 	if (sprite.safeModeText) {
-		sprite.safeModeText.setText("2");
+		sprite.safeModeText.setText("10");
 		sprite.safeModeText.visible = true;
 	}
 }
