@@ -81,6 +81,7 @@ var timeMarkerShowRedBoxes = 0;
 var timeMarkerHideRedBoxes = 0;
 var timeMarkerShuffleBlueReflectors = 0;
 var timeMarkerShuffleAllReflectors = 0;
+var timeMarkerCheckOverlaps = 0;
 var timeMarkerCheckIfLaserFiredRecently = 0;
 
 var maxGameLevelTime = 99;
@@ -1002,6 +1003,11 @@ game_state.main.prototype = {
 			timeToLaunchTimeBomb = game.time.now + timeBombIntervalNextBombLaunch();
 		}
 
+		if (game.time.now > timeMarkerCheckOverlaps) {
+			resolveOverlappingGridObjects();
+			timeMarkerCheckOverlaps = game.time.now + 1000;
+		}
+
 		if (isIntroLevel() && !gameOver && !isTransitioningLevel) {
 			updateIntroPrompt();
 		} else if (!isIntroLevel() && !gameOver && !shooterDead && !isTransitioningLevel && !waitingForNextLevelStart && !waitingForBlueBoxConfirm) {
@@ -1268,8 +1274,15 @@ function fixSnapLocationReflector(reflectorSprite) {
 	var toY = toXY.y;
 
 	if (!isValidGridLocation(toX, toY)) {
-		reflectorSprite.x = reflectorSprite.saveShapeOriginalPositionX;
-		reflectorSprite.y = reflectorSprite.saveShapeOriginalPositionY;
+		var origOcc = hasShapeAtXY(reflectorSprite.saveShapeOriginalPositionX, reflectorSprite.saveShapeOriginalPositionY, reflectorSprite.shapeId);
+		if (!origOcc) {
+			reflectorSprite.x = reflectorSprite.saveShapeOriginalPositionX;
+			reflectorSprite.y = reflectorSprite.saveShapeOriginalPositionY;
+		} else {
+			var fallbackPt = findEmptyGridLocation();
+			reflectorSprite.x = fallbackPt.x;
+			reflectorSprite.y = fallbackPt.y;
+		}
 		return;
 	}
 
@@ -3073,10 +3086,10 @@ function snapToShapeGrid(xy) {
 	};
 }
 
-function hasShapeAtXY(x, y) {
-	return hasShapeAt({ x: x, y: y });
+function hasShapeAtXY(x, y, excludeShapeId) {
+	return hasShapeAt({ x: x, y: y }, excludeShapeId);
 }
-function hasShapeAt(xy) {
+function hasShapeAt(xy, excludeShapeId) {
 	// console.log("hasShapeAt: IN");
 	var xy0 = snapToShapeGrid(xy);
 	var x0 = xy0.x;
@@ -3084,8 +3097,9 @@ function hasShapeAt(xy) {
 	// console.log("hasShapeAt: x0="+x0+", y0="+y0);
 	for (var i = 0; i < allGridObjectsArr.length; i++) {
 		var shape = allGridObjectsArr[i];
-		if (shape.alive) {
-			if (x0 === shape.x && y0 === shape.y) {
+		if (shape.alive && shape.shapeId !== excludeShapeId) {
+			if ((x0 === shape.x && y0 === shape.y) ||
+				(shape.targetGridX != null && x0 === shape.targetGridX && y0 === shape.targetGridY)) {
 				// console.log("hasShapeAt: found shape.x="+shape.x+", shape.y="+shape.y+", name="+shape.name);
 				return shape;
 			}
@@ -3114,34 +3128,32 @@ function findShapesAt(x, y) {
 }
 
 function updateSingleObjectPosition(b) {
-	if (!b.alive) {
+	if (!b || !b.alive || b.isReflectorBeingDragged || b.isMovingToGrid) {
 		return;
 	}
 	var adjacentSpots = getFreeAdjacentLocations(b.x, b.y);
 	if (adjacentSpots.length == 0) return;
 
 	var newLocationPoint = Phaser.Math.getRandom(adjacentSpots);
-	//console.log("updateBlueSquarePositions: moving blue box from x="+b.x+", y="+b.y+" to x="+newLocationPoint.x+", y="+newLocationPoint.y);
+	b.isMovingToGrid = true;
+	b.targetGridX = newLocationPoint.x;
+	b.targetGridY = newLocationPoint.y;
 
-	//game.physics.moveToXY( b, newLocationPoint.x, newLocationPoint.y, 100 );
 	game.add.tween(b).to({ x: newLocationPoint.x, y: newLocationPoint.y }, 500, Phaser.Easing.Back.Out, true)
 		.onComplete.add(function () {
-			// check that the location moved to doesn't have more than one occupant (i.e. this could occur if another 
-			// object moved there within the last 500ms). Count the number of objects at the new location and if there 
-			// is more than one then move this piece again.
+			b.isMovingToGrid = false;
+			b.targetGridX = null;
+			b.targetGridY = null;
 
-			// the following snap shouldn't be necessary but just in case
 			var toXY = snapToShapeGrid({ x: newLocationPoint.x, y: newLocationPoint.y });
 			b.x = toXY.x;
 			b.y = toXY.y;
 
-			if (debug !== 0) console.log("updateSingleObjectPosition: completed move, checking if need to move again");
-			var count = shapeCountAtLocation(newLocationPoint.x, newLocationPoint.y);
+			var count = shapeCountAtLocation(b.x, b.y);
 			if (count > 1) {
-				if (debug !== 0) console.log("updateSingleObjectPosition: moving shape again");
-				updateSingleObjectPosition(b);
-			} else {
-				if (debug !== 0) console.log("updateSingleObjectPosition: did not need to move again")
+				var emptyPt = findEmptyGridLocation();
+				b.x = emptyPt.x;
+				b.y = emptyPt.y;
 			}
 		}, this);
 	if (isShapeTriangle(b)) {
@@ -3153,6 +3165,33 @@ function updateSingleObjectPosition(b) {
 		audioSliding.play();
 	}
 
+}
+
+function resolveOverlappingGridObjects() {
+	var occupied = {};
+	allGridObjectsArr.forEach(function (shape) {
+		if (!shape.alive || shape.isReflectorBeingDragged || shape.isMovingToGrid) {
+			return;
+		}
+		var snapped = snapToShapeGrid({ x: shape.x, y: shape.y });
+		var key = snapped.x + "," + snapped.y;
+		if (occupied[key]) {
+			var emptyPt = findEmptyGridLocation();
+			shape.isMovingToGrid = true;
+			shape.targetGridX = emptyPt.x;
+			shape.targetGridY = emptyPt.y;
+			game.add.tween(shape).to({ x: emptyPt.x, y: emptyPt.y }, 250, Phaser.Easing.Back.Out, true)
+				.onComplete.add(function () {
+					shape.isMovingToGrid = false;
+					shape.targetGridX = null;
+					shape.targetGridY = null;
+					shape.x = emptyPt.x;
+					shape.y = emptyPt.y;
+				}, this);
+		} else {
+			occupied[key] = true;
+		}
+	});
 }
 
 // this function mischeiviously changes the locations of some or all of the deadly blue squares
