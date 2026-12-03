@@ -87,6 +87,9 @@ var maxGameLevelTime = 99;
 var maxHealthShooter = 5;
 
 var currentLevel = 1;
+var selectedStartLevel = 1;
+var levelSelectGroup = null;
+var levelSelectButtons = [];
 var level2StartScore = 0;
 var fiveBlueBoxesScore = null;
 var timeBombsUnlocked = false;
@@ -621,6 +624,23 @@ game_state.main.prototype = {
 		game.input.keyboard.addKey(Phaser.Keyboard.BACKWARD_SLASH).onDown.add(fullscreenKeyPressed);
 		game.input.keyboard.addKey(Phaser.Keyboard.Z).onDown.add(reverseShooterDirection);
 		game.input.keyboard.addKey(Phaser.Keyboard.P).onDown.add(toggleUserPause);
+		var levelKeys = [
+			Phaser.Keyboard.ONE,
+			Phaser.Keyboard.TWO,
+			Phaser.Keyboard.THREE,
+			Phaser.Keyboard.FOUR,
+			Phaser.Keyboard.FIVE
+		];
+		for (var lk = 0; lk < levelKeys.length; lk++) {
+			(function (lvlNum) {
+				game.input.keyboard.addKey(levelKeys[lk]).onDown.add(function () {
+					if (gameOver && doneInit && !isShowingIntroInfo() && game.time.now > timeMarkerGameOver) {
+						selectedStartLevel = lvlNum;
+						restartGame(lvlNum);
+					}
+				});
+			})(lk + 1);
+		}
 
 		// for debugging only...
 		game.input.keyboard.addKey(Phaser.Keyboard.ZERO).onDown.add(
@@ -694,6 +714,41 @@ game_state.main.prototype = {
 		gameOverlayTextGroup.add(gameOverlayText);
 		gameHelpButton = game.add.button(game.world.width - 100, game.world.height - 300, "helpButton", null, this, 0, 0, 2, 0, gameOverlayTextGroup);
 		gameHelpButton.onInputDown.add(helpButtonCallback);
+
+		levelSelectGroup = game.add.group(gameOverlayTextGroup);
+		var lvlLabel = game.add.text(game.world.centerX, game.world.height - 210, "START AT LEVEL:", { font: "bold 24px monospace", fill: "#ffffff", align: "center" });
+		lvlLabel.anchor.setTo(0.5, 0.5);
+		levelSelectGroup.add(lvlLabel);
+
+		levelSelectButtons = [];
+		var btnSpacing = 90;
+		var startX = game.world.centerX - 2 * btnSpacing;
+		var btnY = game.world.height - 145;
+		for (var lvlIdx = 1; lvlIdx <= 5; lvlIdx++) {
+			(function (lvlNum, bx, by) {
+				var btnBM = game.add.bitmapData(70, 60);
+				btnBM.ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+				btnBM.ctx.fillRect(0, 0, 70, 60);
+				btnBM.ctx.strokeStyle = "#00ffcc";
+				btnBM.ctx.lineWidth = 3;
+				btnBM.ctx.strokeRect(1.5, 1.5, 67, 57);
+				var btn = game.add.sprite(bx, by, btnBM);
+				btn.anchor.setTo(0.5, 0.5);
+				btn.inputEnabled = true;
+				btn.input.useHandCursor = true;
+				btn.events.onInputDown.add(function () {
+					if (gameOver && doneInit && !isShowingIntroInfo() && game.time.now > timeMarkerGameOver) {
+						selectedStartLevel = lvlNum;
+						restartGame(lvlNum);
+					}
+				}, this);
+				var btnTxt = game.add.text(0, 0, lvlNum.toString(), { font: "bold 28px monospace", fill: "#00ffcc", align: "center" });
+				btnTxt.anchor.setTo(0.5, 0.5);
+				btn.addChild(btnTxt);
+				levelSelectGroup.add(btn);
+				levelSelectButtons.push(btn);
+			})(lvlIdx, startX + (lvlIdx - 1) * btnSpacing, btnY);
+		}
 
 		bonusInfoGroup = game.add.group();
 		bonusText = game.add.bitmapText(game.world.centerX, game.world.centerY, "pressStart2P", "", 50);
@@ -828,7 +883,7 @@ game_state.main.prototype = {
 				+ "on your own.\n"
 				, true, true);
 			//gameOverlayText.setText("LAZOR REFLEKTOR!!!\n\n\n\nGAME OVER\n\ntouch or press spacebar\nto start");
-			setTextCenter(gameOverlayText, "LAZOR REFLEKTOR!!!\n\n\n\nGAME OVER\n\nclick to start");
+			setTextCenter(gameOverlayText, "LAZOR REFLEKTOR!!!\n\n\n\nGAME OVER\n\nchoose level 1-5\nor click to start");
 			//showIntroInfo();
 
 			doneInit = true;
@@ -1781,11 +1836,15 @@ function isShowingIntroInfo() {
 	return introInfoGroup.visible;
 }
 
-function restartGame() {
+function restartGame(startLvl) {
+
+	var lvl = (typeof startLvl === "number" && startLvl >= 1 && startLvl <= 5) ? startLvl : selectedStartLevel;
+	selectedStartLevel = lvl;
 
 	gameOver = false;
-	currentLevel = 1;
-	level2StartScore = 0;
+	currentLevel = lvl;
+	var startingBlueBoxes = Math.max(0, lvl - 1);
+	level2StartScore = lvl >= 2 ? -(startingBlueBoxes - 1) * 100 : 0;
 	fiveBlueBoxesScore = null;
 	timeBombsUnlocked = false;
 	isTransitioningLevel = false;
@@ -1817,6 +1876,9 @@ function restartGame() {
 	boxReflectorArr.forEach(function (b) {
 		b.kill();
 	});
+	for (var bi = 0; bi < startingBlueBoxes; bi++) {
+		spawnBlueReflectorBox();
+	}
 
 	introInfoGroup.visible = false;
 	gameOverlayTextGroup.visible = false;
@@ -1848,10 +1910,11 @@ function restartGame() {
 	startupSequenceAllReflectors();
 
 	var countdownStart = 10;
+	var levelHeader = (lvl === 1) ? "LEVEL 1: INTRO" : ("LEVEL " + lvl);
 	for (var c = 0; c < countdownStart; c++) {
 		(function (stepIndex, countVal) {
 			game.time.events.add(Phaser.Timer.SECOND * (stepIndex + 1), function () {
-				setTextCenter(gameStartingText, "LEVEL 1: INTRO\nGET READY!\n\n" + countVal, true, true);
+				setTextCenter(gameStartingText, levelHeader + "\nGET READY!\n\n" + countVal, true, true);
 				gameStartingText.visible = true;
 			}, this);
 		})(c, countdownStart - c);
@@ -1869,22 +1932,39 @@ function restartGame() {
 		// }
 		// gameLevelTimerEvent = game.time.events.loop(Phaser.Timer.SECOND, updateGameLevelTimer, this);
 
-		if (introPromptText) {
-			introPromptText.visible = true;
-			introPromptStage = 0;
-			introPromptStartTime = game.time.now;
-			updateIntroPrompt();
+		if (lvl === 1) {
+			if (introPromptText) {
+				introPromptText.visible = true;
+				introPromptStage = 0;
+				introPromptStartTime = game.time.now;
+				updateIntroPrompt();
+			}
+			timeMarkerShuffleAllReflectors = 0;
+			timeMarkerMoveBlueSquares = 0;
+			timeMarkerShuffleBlueReflectors = 0;
+			timeMarkerMoveTimeBomb = 0;
+			timeToLaunchTimeBomb = 0;
+			timeMarkerCheckIfLaserFiredRecently = 0;
+		} else {
+			timeMarkerShuffleAllReflectors = game.time.now + 60000;
+			timeMarkerMoveBlueSquares = game.time.now + 2000;
+			timeMarkerShuffleBlueReflectors = game.time.now + Math.random() * 5000 + 25000;
+			timeMarkerCheckIfLaserFiredRecently = game.time.now + Math.random() * 3000 + 3000;
+			timeMarkerLevel2Tip = game.time.now + 14000;
+			showLevel2Tip("NEUTRALIZING A BLUE BOX\nCOSTS 10 SECONDS OF TIME!", 4500);
+			if (lvl >= 3) {
+				timeBombsUnlocked = true;
+				timeToLaunchTimeBomb = game.time.now + game.rnd.integerInRange(15000, 30000);
+				timeMarkerMoveTimeBomb = game.time.now + 1000;
+			} else {
+				timeMarkerMoveTimeBomb = 0;
+				timeToLaunchTimeBomb = 0;
+			}
 		}
 
-		timeMarkerShuffleAllReflectors = 0;
-		timeMarkerMoveBlueSquares = 0;
-		timeMarkerShuffleBlueReflectors = 0;
 		timeMarkerMovePrizes = game.time.now + 2000;
-		timeMarkerMoveTimeBomb = 0;
-		timeToLaunchTimeBomb = 0;
 		timeMarkerTweakTriangles = game.time.now + 2000;
 		timeMarkerShowRedBoxes = game.time.now + 10000;
-		timeMarkerCheckIfLaserFiredRecently = 0;
 
 	}, this);
 
@@ -2328,8 +2408,16 @@ function clickListener() {
 		if (isShowingIntroInfo()) {
 			hideIntroInfo();
 		} else {
-			// clicking anywhere (not including the help button) on the surface will start the game
-			if (!((game.input.y > game.world.height - 300 && game.input.y < game.world.height - 200) && game.input.x > game.world.width - 100)) {
+			// clicking anywhere (not including the help button or level select buttons) on the surface will start the game
+			var clickedLevelBtn = false;
+			for (var li = 0; li < levelSelectButtons.length; li++) {
+				var lb = levelSelectButtons[li];
+				if (lb && lb.visible && Math.abs(game.input.x - lb.x) <= lb.width / 2 && Math.abs(game.input.y - lb.y) <= lb.height / 2) {
+					clickedLevelBtn = true;
+					break;
+				}
+			}
+			if (!clickedLevelBtn && !((game.input.y > game.world.height - 300 && game.input.y < game.world.height - 200) && game.input.x > game.world.width - 100)) {
 				fireButtonPressed();
 			}
 		}
